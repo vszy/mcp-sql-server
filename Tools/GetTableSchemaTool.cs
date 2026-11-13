@@ -16,29 +16,30 @@ public class GetTableSchemaTool
         _connectionStringProvider = connectionStringProvider;
     }
 
-    [McpServerTool, Description("Gets the full schema of a specific table: columns, types, nullability, identity, defaults, primary key, foreign keys, and indexes.")]
-    public async Task<string> GetTableSchema(string tableName)
+    [McpServerTool, Description("Gets the full schema of one or more tables: columns, types, nullability, identity, defaults, primary key, foreign keys, and indexes. Pass multiple table names to fetch them all in a single call.")]
+    public async Task<string> GetTableSchema(string[] tableNames)
     {
-        var sb = new StringBuilder();
-
         await using var conn = new SqlConnection(_connectionStringProvider.GetConnectionString());
         await conn.OpenAsync();
 
-        var parts = tableName.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var sb = new StringBuilder();
 
-        string schema;
-        string table;
+        foreach (var tableName in tableNames)
+        {
+            var result = await GetSingleTableSchemaAsync(conn, tableName);
+            sb.AppendLine(result);
+            sb.AppendLine();
+        }
 
-        if (parts.Length == 2)
-        {
-            schema = parts[0].Trim('[', ']');
-            table = parts[1].Trim('[', ']');
-        }
-        else
-        {
-            schema = "dbo";
-            table = tableName.Trim('[', ']');
-        }
+        return sb.ToString();
+    }
+
+    private static async Task<string> GetSingleTableSchemaAsync(SqlConnection conn, string tableName)
+    {
+        var sb = new StringBuilder();
+
+        var (schemaName, table) = SqlNaming.Parse(tableName);
+        var schema = schemaName ?? "dbo";
 
         var fullName = $"[{schema}].[{table}]";
 

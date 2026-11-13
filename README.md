@@ -24,6 +24,8 @@ An ASP.NET Core (.NET 8) [Model Context Protocol](https://modelcontextprotocol.i
 | `get_table_latest_records` | 5 most recently inserted rows |
 | `execute_query` | Run SQL (SELECT/WITH only unless `Full`) |
 
+Every tool above takes an **array** of names/statements (e.g. `table_names: ["dbo.Orders", "dbo.Customers"]`, `queries: ["SELECT 1", "SELECT 2"]`), so multiple objects or statements can be fetched/run in a single call. Results are concatenated in the response, each labeled with the name/statement it came from; a failure on one item (not found, bad SQL) is reported inline without aborting the rest of the batch.
+
 ## Setup
 
 1. Prerequisites: [.NET 8 SDK](https://dotnet.microsoft.com/download) and network access to your SQL Server(s).

@@ -27,24 +27,52 @@ public class ExecuteQueryTool
         _logger = logger;
     }
 
-    [McpServerTool(ReadOnly = false), Description("Executes a SQL statement against the database. By default the server runs in ReadOnly mode and only SELECT/WITH queries are allowed; sending the 'X-Access-Mode: Full' header on the MCP connection lifts the restriction and allows data manipulation (INSERT/UPDATE/DELETE/MERGE) and DDL/permission statements (CREATE/ALTER/DROP/TRUNCATE/GRANT/REVOKE/etc.).")]
-    public async Task<string> ExecuteQuery(McpServer server, string query, CancellationToken cancellationToken)
+    [McpServerTool(ReadOnly = false), Description("Executes one or more SQL statements against the database. Pass multiple statements to run them all in a single call and save round-trips. By default the server runs in ReadOnly mode and only SELECT/WITH queries are allowed; sending the 'X-Access-Mode: Full' header on the MCP connection lifts the restriction and allows data manipulation (INSERT/UPDATE/DELETE/MERGE) and DDL/permission statements (CREATE/ALTER/DROP/TRUNCATE/GRANT/REVOKE/etc.). If one statement fails, the error is reported inline and the remaining statements still run.")]
+    public async Task<string> ExecuteQuery(McpServer server, string[] queries, CancellationToken cancellationToken)
     {
-        if (_accessModeProvider.GetAccessMode() == AccessMode.ReadOnly)
-        {
-            var trimmed = query.TrimStart();
-            var isReadStatement = trimmed.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) ||
-                                   trimmed.StartsWith("WITH", StringComparison.OrdinalIgnoreCase);
-
-            if (!isReadStatement || WriteStatementPattern.IsMatch(query))
-            {
-                throw new McpException("This connection is in ReadOnly mode. Only SELECT/WITH queries are allowed. Reconnect with the 'X-Access-Mode: Full' header to enable data manipulation and DDL statements.");
-            }
-        }
-
         await using var conn = new SqlConnection(_connectionStringProvider.GetConnectionString());
         await conn.OpenAsync(cancellationToken);
 
+        var sb = new StringBuilder();
+
+        for (int i = 0; i < queries.Length; i++)
+        {
+            var query = queries[i];
+
+            if (queries.Length > 1)
+                sb.AppendLine($"-- Query {i + 1}: {query} --");
+
+            if (_accessModeProvider.GetAccessMode() == AccessMode.ReadOnly)
+            {
+                var trimmed = query.TrimStart();
+                var isReadStatement = trimmed.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) ||
+                                       trimmed.StartsWith("WITH", StringComparison.OrdinalIgnoreCase);
+
+                if (!isReadStatement || WriteStatementPattern.IsMatch(query))
+                {
+                    sb.AppendLine("Error: This connection is in ReadOnly mode. Only SELECT/WITH queries are allowed. Reconnect with the 'X-Access-Mode: Full' header to enable data manipulation and DDL statements.");
+                    sb.AppendLine();
+                    continue;
+                }
+            }
+
+            try
+            {
+                sb.AppendLine(await RunSingleQueryAsync(conn, query, cancellationToken));
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine($"Error: {ex.Message}");
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static async Task<string> RunSingleQueryAsync(SqlConnection conn, string query, CancellationToken cancellationToken)
+    {
         await using var cmd = new SqlCommand(query, conn);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
 

@@ -16,15 +16,26 @@ public class GetTableLatestRecordsTool
         _connectionStringProvider = connectionStringProvider;
     }
 
-    [McpServerTool, Description("Returns the top 5 most recently inserted rows from a table, ordered by its identity column (falling back to primary key) descending.")]
-    public async Task<string> GetTableLatestRecords(string tableName)
+    [McpServerTool, Description("Returns the top 5 most recently inserted rows from one or more tables, ordered by each table's identity column (falling back to primary key) descending. Pass multiple table names to fetch them all in a single call.")]
+    public async Task<string> GetTableLatestRecords(string[] tableNames)
     {
         await using var conn = new SqlConnection(_connectionStringProvider.GetConnectionString());
         await conn.OpenAsync();
 
-        var parts = tableName.Split('.');
-        var schema = parts.Length == 2 ? parts[0].Trim('[', ']') : null;
-        var table = parts.Length == 2 ? parts[1].Trim('[', ']') : tableName.Trim('[', ']');
+        var sb = new StringBuilder();
+
+        foreach (var tableName in tableNames)
+        {
+            sb.AppendLine(await GetSingleTableLatestRecordsAsync(conn, tableName));
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static async Task<string> GetSingleTableLatestRecordsAsync(SqlConnection conn, string tableName)
+    {
+        var (schema, table) = SqlNaming.Parse(tableName);
         var fullName = schema != null ? $"[{schema}].[{table}]" : $"[{table}]";
 
         // Verify table exists

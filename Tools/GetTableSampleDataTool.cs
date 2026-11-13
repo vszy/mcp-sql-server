@@ -16,15 +16,26 @@ public class GetTableSampleDataTool
         _connectionStringProvider = connectionStringProvider;
     }
 
-    [McpServerTool, Description("Returns the top 5 rows from a table to preview its actual data.")]
-    public async Task<string> GetTableSampleData(string tableName)
+    [McpServerTool, Description("Returns the top 5 rows from one or more tables to preview their actual data. Pass multiple table names to fetch them all in a single call.")]
+    public async Task<string> GetTableSampleData(string[] tableNames)
     {
         await using var conn = new SqlConnection(_connectionStringProvider.GetConnectionString());
         await conn.OpenAsync();
 
-        var parts = tableName.Split('.');
-        var schema = parts.Length == 2 ? parts[0].Trim('[', ']') : null;
-        var table = parts.Length == 2 ? parts[1].Trim('[', ']') : tableName.Trim('[', ']');
+        var sb = new StringBuilder();
+
+        foreach (var tableName in tableNames)
+        {
+            sb.AppendLine(await GetSingleTableSampleDataAsync(conn, tableName));
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private static async Task<string> GetSingleTableSampleDataAsync(SqlConnection conn, string tableName)
+    {
+        var (schema, table) = SqlNaming.Parse(tableName);
         var fullName = schema != null ? $"[{schema}].[{table}]" : $"[{table}]";
 
         // Verify table exists
