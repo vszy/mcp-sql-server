@@ -16,6 +16,11 @@ public class ExecuteQueryTool
         @"\b(INSERT|UPDATE|DELETE|MERGE|CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE|DENY|EXEC|EXECUTE|sp_executesql)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    // SQL Server stores module text as received; sp_helptext only breaks lines on CR+LF.
+    private static readonly Regex ModuleDdlPattern = new(
+        @"\b(CREATE|ALTER)\s+(PROCEDURE|PROC|FUNCTION|VIEW|TRIGGER)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private readonly IConnectionStringProvider _connectionStringProvider;
     private readonly IAccessModeProvider _accessModeProvider;
     private readonly ILogger<ExecuteQueryTool> _logger;
@@ -55,6 +60,9 @@ public class ExecuteQueryTool
                     continue;
                 }
             }
+
+            if (ModuleDdlPattern.IsMatch(query))
+                query = Regex.Replace(query, "\r?\n", "\r\n");
 
             try
             {
